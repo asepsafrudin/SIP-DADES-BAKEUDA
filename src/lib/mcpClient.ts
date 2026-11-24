@@ -1,6 +1,6 @@
 import { logger } from '@/utils/logger';
 
-const MCP_SERVER_URL = process.env.MCP_SERVER_URL || 'http://127.0.0.1:8000';
+const MCP_SERVER_URL = process.env.MCP_SERVER_URL || 'http://127.0.0.1:8005';
 const MCP_SSE_URL = `${MCP_SERVER_URL}/sse`;
 
 /**
