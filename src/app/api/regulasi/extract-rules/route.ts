@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth } from '@/lib/authMiddleware';
 import { logger } from '@/utils/logger';
+import OpenAI from 'openai';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { searchRag } from '@/lib/ragClient';
+import { getOpenRouterConfig } from '@/lib/ocrPipeline';
 
 /**
  * AI Regulatory Rule Extractor API — Gemini-Powered (Fix 3.1)
@@ -29,14 +31,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const openRouter = getOpenRouterConfig();
     const apiKey = process.env.GOOGLE_API_KEY;
-    if (!apiKey) {
-      logger.error('AI_POLICY_COMPILER', 'GOOGLE_API_KEY tidak ditemukan di environment');
-      return NextResponse.json(
-        { status: 'error', message: 'AI Policy Compiler tidak terkonfigurasi (GOOGLE_API_KEY hilang).' },
-        { status: 500 }
-      );
-    }
 
     // Query RAG background contexts
     let ragContext = '';
@@ -47,17 +43,7 @@ export async function POST(request: NextRequest) {
       logger.warn('AI_POLICY_COMPILER', `RAG query failed or timed out: ${err.message}. Proceeding without RAG context.`);
     }
 
-    // Inisialisasi Gemini
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    logger.info('AI_POLICY_COMPILER', `Initializing Gemini model: ${modelName}`);
-    const model = genAI.getGenerativeModel({
-      model: modelName,
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature: 0, // Strict, deterministic output
-      },
-    });
+    const modelName = openRouter?.model || process.env.GEMINI_MODEL || 'google/gemini-3.5-flash';
 
     const prompt = `
 Kamu adalah asisten hukum keuangan daerah Indonesia yang ahli dalam regulasi ADD (Alokasi Dana Desa), 
@@ -111,10 +97,39 @@ PENTING: Jika suatu nilai tidak disebutkan eksplisit dalam teks, gunakan nilai d
     let modelUsed = modelName;
 
     try {
-      logger.info('AI_POLICY_COMPILER', `Mengirim permintaan ke Gemini AI (${modelName})...`);
-      const result = await model.generateContent(prompt);
-      const responseText = result.response.text();
-      extractedRules = JSON.parse(responseText);
+      if (openRouter) {
+        logger.info('AI_POLICY_COMPILER', `Mengirim permintaan ke OpenRouter (${openRouter.model})...`);
+        const openai = new OpenAI({
+          apiKey: openRouter.apiKey,
+          baseURL: openRouter.baseURL,
+        });
+        const completion = await openai.chat.completions.create({
+          model: openRouter.model,
+          temperature: 0,
+          response_format: { type: 'json_object' },
+          messages: [{ role: 'user', content: prompt }],
+        });
+        const responseText = completion.choices[0]?.message?.content || '';
+        extractedRules = JSON.parse(responseText);
+        modelUsed = openRouter.model;
+      } else if (apiKey) {
+        const genAI = new GoogleGenerativeAI(apiKey);
+        const directModel = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+        const model = genAI.getGenerativeModel({
+          model: directModel,
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature: 0,
+          },
+        });
+        logger.info('AI_POLICY_COMPILER', `Mengirim permintaan ke Gemini AI (${directModel})...`);
+        const result = await model.generateContent(prompt);
+        const responseText = result.response.text();
+        extractedRules = JSON.parse(responseText);
+        modelUsed = directModel;
+      } else {
+        throw new Error('Tidak ada kredensial OpenRouter atau Google API Key yang aktif.');
+      }
     } catch (err: any) {
       logger.error('AI_POLICY_COMPILER', 'Gemini AI failed, trying local Ollama LLM...', err);
       
