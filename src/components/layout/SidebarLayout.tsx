@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 
 interface SidebarLayoutProps {
   children: React.ReactNode;
@@ -89,7 +89,41 @@ function SvgIcon({
 
 export default function SidebarLayout({ children }: SidebarLayoutProps) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<{ name?: string; email?: string; role: 'ADMIN' | 'USER' } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/me')
+      .then(async (res) => {
+        if (res.status === 401) {
+          router.replace('/login');
+          return;
+        }
+        const json = await res.json();
+        if (active && json.user) {
+          setCurrentUser(json.user);
+          if (json.user.role !== 'ADMIN' && pathname?.startsWith('/admin')) {
+            router.replace('/dashboard');
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [pathname, router]);
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    router.push('/login');
+    router.refresh();
+  };
+
+  const visibleSections = navSections.filter(
+    (section) => section.label !== 'Administrasi' || currentUser?.role === 'ADMIN'
+  );
 
   const sidebarContent = (
     <>
@@ -112,7 +146,7 @@ export default function SidebarLayout({ children }: SidebarLayoutProps) {
 
       {/* Navigation */}
       <nav className="flex-1 px-3 mt-2 space-y-6 overflow-y-auto">
-        {navSections.map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.label}>
             <p className="px-3 mb-2 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-600">
               {section.label}
@@ -163,20 +197,27 @@ export default function SidebarLayout({ children }: SidebarLayoutProps) {
 
       {/* Footer — User Info */}
       <div className="p-3 mt-auto">
-        <div className="p-3 rounded-xl bg-white/5 border border-white/5">
+        <div className="p-3 rounded-xl bg-white/5 border border-white/5 space-y-2.5">
           <div className="flex items-center gap-3">
             <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-[11px] font-bold text-white shadow-md">
-              SA
+              {currentUser?.role === 'ADMIN' ? 'AD' : 'US'}
             </div>
             <div className="flex-1 min-w-0">
               <p className="text-[13px] font-semibold text-slate-200 truncate">
-                Super Admin
+                {currentUser?.name || 'Memuat...'}
               </p>
               <p className="text-[11px] text-slate-500 truncate">
-                DevOps • Full Access
+                {currentUser ? `${currentUser.role} • ${currentUser.email || ''}` : 'Memverifikasi sesi'}
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full py-1.5 px-2.5 rounded-lg bg-white/5 hover:bg-red-500/20 text-slate-300 hover:text-red-300 text-xs font-medium transition-colors"
+          >
+            Keluar
+          </button>
         </div>
       </div>
     </>
