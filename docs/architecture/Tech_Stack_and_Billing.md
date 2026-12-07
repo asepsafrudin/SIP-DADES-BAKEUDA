@@ -26,7 +26,7 @@ Mengingat adanya fitur OCR Kuitansi dan *Workflow Tanda Tangan Basah*, aplikasi 
 
 ---
 
-## 2. Roadmap: Dashboard Kontrol Biaya (Billing & Usage Control)
+## 2. Dashboard Kontrol Biaya (Billing & Usage Control) — *Sudah Diimplementasikan*
 
 Penggunaan layanan pihak ketiga (Appwrite Cloud, RunPod GPU, OpenAI/Gemini API) akan memakan biaya operasional (OPEX) yang fluktuatif. Oleh karena itu, kita akan membangun **Billing Dashboard** eksklusif untuk **Super Admin / IT**.
 
@@ -44,7 +44,7 @@ Penggunaan layanan pihak ketiga (Appwrite Cloud, RunPod GPU, OpenAI/Gemini API) 
     *   Mengingat aplikasi ini merupakan inisiatif independen yang membutuhkan pembiayaan operasional (OPEX) berjalan dari klien internal Bakeuda, dasbor ini dilengkapi fitur **Eskpor Rekap Biaya (Invoice)**.
     *   Super Admin / DevOps dapat mengekspor laporan pengeluaran IT bulanan (dalam format PDF/Excel) yang profesional dan transparan. Laporan ini dapat diserahkan langsung kepada klien (sponsor internal) sebagai bukti valid rincian biaya *server*, *storage*, dan *API AI* yang telah terpakai untuk mempertahankan operasional aplikasi.
 
-### Rencana Implementasi:
-*   **Tahap 1:** Membuat halaman rute khusus `/admin/billing` yang dijaga dengan otorisasi ketat (Hanya role `Super Admin`).
-*   **Tahap 2:** Menarik data metrik *usage* secara langsung atau dari *webhook* untuk ditampilkan sebagai *Dashboard Chart* interaktif yang elegan, sehingga klien bisa melihat langsung kemana dana operasional mereka mengalir.
-*   **Tahap 3:** Menerapkan limitasi otomatis (*auto-throttle*) di level Backend Next.js agar sistem tidak pernah melewati batas anggaran dana yang diberikan klien tiap bulannya.
+### Status Implementasi:
+*   **Tahap 1 (Selesai):** Halaman rute `/admin/billing` (`src/app/admin/billing/page.tsx`) yang dijaga dengan otorisasi `SUPER_ADMIN` dan terhubung ke API `/api/admin/kill-switch` (`src/lib/killSwitch.ts`).
+*   **Tahap 2 (Selesai):** Panel monitoring biaya AI/OCR dan tombol *Kill-Switch* darurat (fail-closed pada `/api/ocr`) beserta fallback input manual di `ScannerModule.tsx`.
+*   **Tahap 3 (Sebagian/Lanjutan):** Pembatasan laju (*rate limiting*) terdistribusi sudah aktif via koleksi Appwrite `rate_limit` (`src/utils/rateLimitDistributed.ts`); ekspor invoice PDF/Excel dan kuota Appwrite live masih dapat dikembangkan lebih lanjut.

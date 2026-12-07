@@ -1,6 +1,6 @@
 # Unified Database Schema (SIP-DADES-BAKEUDA)
 
-Skema database terpadu ini menggabungkan struktur data berbasis dokumen (NoSQL) di **Appwrite**. Skema ini dirancang berdasarkan logika pencairan dan validasi finansial yang ketat sesuai regulasi:
+Skema database terpadu ini awalnya dirancang untuk Appwrite NoSQL dan kini berjalan di atas **PostgreSQL lokal (`sipdades_db`, port `5433`)** melalui adapter `src/lib/pgDb.ts`. Skema ini dirancang berdasarkan logika pencairan dan validasi finansial yang ketat sesuai regulasi:
 1. **Perbup ADD No 1 Tahun 2026**: Validasi 1/12 pencairan bulanan, alokasi 70% (ADDM) & 30% (ADDP).
 2. **SK Bupati BHPR No 5 Tahun 2026**: Validasi alokasi 20% (kegiatan pajak) & 10% (reward petugas).
 3. **Surat Tagihan BPJS**: Potongan otomatis premi JKN-KIS (1% Pribadi, 4% Pemda) setiap Januari.
@@ -18,6 +18,7 @@ erDiagram
         string no_rekening
         string nama_kepala_desa
         float pagu_pbb_p2 "Dasar perhitungan reward BHPR 10%"
+        boolean status_pbb_lunas "Status pelunasan PBB-P2 (Sprint 1)"
     }
     
     PAGU_ALOKASI {
@@ -53,10 +54,47 @@ erDiagram
         float limit_maksimal "Batas validasi (Cth: 1/12 Pagu ADD)"
         float potongan_bpjs "Otomatis diisi sistem pada bulan Januari"
         float nominal_net "Yang ditransfer ke RKD"
+        float nominal_pencairan_net "Nominal pencairan net terverifikasi"
         
         string status "Enum: 'DRAFT_DESA', 'REVIEW_KECAMATAN', 'PROSES_BAKEUDA', 'CAIR', 'DITUNDA_BHPR'"
-        string file_kuitansi_id "ID File Bukti OCR"
+        string status_verifikasi "Status alur verifikasi aktual (Sprint 1)"
+        string file_kuitansi_id "ID File Bukti OCR / Scan TTE Basah"
         string hasil_ocr "JSON Raw Ekstraksi RunPod"
+    }
+
+    MASTER_REGULASI {
+        string _id PK
+        integer tahun_anggaran
+        string nama_peraturan
+        string rules_json
+        boolean is_active
+        string status_persetujuan
+    }
+
+    STAGING_MASTER_REGULASI {
+        string _id PK
+        integer tahun_anggaran
+        string nama_peraturan
+        string rules_json
+        boolean is_active
+        string status_persetujuan
+    }
+
+    AUDIT_LOG_REGULASI {
+        string _id PK
+        string regulasi_id FK
+        integer tahun_anggaran
+        string approver_email
+        string action "APPROVE | REJECT"
+        string notes
+        string timestamp
+    }
+
+    RATE_LIMIT {
+        string _id PK
+        string identifier
+        integer timestamp
+        string ip
     }
     
     POTONGAN_BPJS_BULANAN {

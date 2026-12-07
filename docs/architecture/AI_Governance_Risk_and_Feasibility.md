@@ -39,13 +39,13 @@ erDiagram
         string created_by_ai_model
     }
 
-    SIMULASI_DAMPAK_REGULASI {
+    STAGING_MASTER_REGULASI {
         string _id PK
-        string regulasi_id FK
-        integer total_desa_terdampak
-        float estimasi_total_pagu
-        string log_desa_defisit "JSON rincian desa rawan defisit"
-        string ran_at
+        integer tahun_anggaran
+        string nama_peraturan
+        string rules_json "JSON aturan hasil ekstraksi"
+        boolean is_active
+        string status_persetujuan "PENDING | APPROVED | REJECTED"
     }
 
     AUDIT_LOG_REGULASI {
@@ -64,7 +64,7 @@ erDiagram
         float nominal_net
     }
 
-    MASTER_REGULASI ||--o{ SIMULASI_DAMPAK_REGULASI : "menghasilkan simulasi"
+    MASTER_REGULASI ||--o{ STAGING_MASTER_REGULASI : "staging & review HITL"
     MASTER_REGULASI ||--o{ AUDIT_LOG_REGULASI : "mencatat jejak perubahan"
     MASTER_REGULASI ||--o{ TRANSAKSI_PENCAIRAN : "mengawasi transaksi"
 ```

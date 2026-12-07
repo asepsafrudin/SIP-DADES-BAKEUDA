@@ -8,8 +8,9 @@ Aplikasi web ini dibangun untuk mengotomatisasi dan mendigitalkan proses pencair
 
 Sistem ini dirancang dengan pendekatan modern dan efisien biaya:
 
-- **Frontend & Backend**: [Next.js 14](https://nextjs.org/) (App Router) + Tailwind CSS
-- **Database & Autentikasi**: [Appwrite](https://appwrite.io/) (Backend-as-a-Service)
+- **Frontend & Backend**: [Next.js 16](https://nextjs.org/) (App Router, React 19) + Tailwind CSS v4
+- **Database & Storage**: **PostgreSQL lokal** (`sipdades_db` pada port `5433` via `pg` + `src/lib/pgDb.ts`) & penyimpanan berkas lokal (`storage/uploads/`)
+- **Autentikasi & RBAC**: HMAC JWT (`AUTH_SECRET`) + *fail-closed* middleware (`src/lib/authMiddleware.ts`)
 - **AI OCR Engine**: GPU Serverless di [RunPod](https://runpod.io/) menjalankan **EasyOCR** untuk membaca hasil scan rekomendasi fisik (PDF/Gambar) dari Dinsospermasdes.
 
 ## Persyaratan Lingkungan (Environment)

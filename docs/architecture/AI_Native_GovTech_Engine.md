@@ -32,7 +32,7 @@ flowchart TD
 
 ### B. AI Policy Compiler & RAG (Layer 2)
 *   **Implementasi:** API [route.ts (extract-rules)](file:///home/aseps/MCP/workspace/SIP-DADES-BAKEUDA/src/app/api/regulasi/extract-rules/route.ts) memanggil Gemini AI dengan setelan `temperature: 0` untuk akurasi mutlak.
-*   **SSE MCP Client:** Backend Next.js bertindak sebagai client MCP yang berkomunikasi via SSE ke port 8000 untuk mengeksekusi `knowledge_search`.
+*   **SSE MCP Client:** Backend Next.js bertindak sebagai client MCP yang berkomunikasi via SSE ke port 8005 (`MCP_SERVER_URL`, default `http://127.0.0.1:8005`) untuk mengeksekusi `knowledge_search`.
 *   **Injeksi Konteks:** Kueri semantik secara dinamis memuat peraturan terkait dari basis pengetahuan RAG lokal untuk memandu LLM menyusun parameter secara konsisten.
 
 ### C. Central Rule Repository (`master_regulasi`)

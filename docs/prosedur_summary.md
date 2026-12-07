@@ -36,3 +36,5 @@ Berdasarkan dokumen Peraturan Bupati (Perbup) dan Surat Keputusan (SK) Bupati Ka
 1. **Validasi Kuitansi (Modul Kuitansi):** Nominal kuitansi ADD bulan Januari harus bisa mengakomodasi "Potongan BPJS Kesehatan".
 2. **Kategorisasi BKK (Modul Pagu):** Pagu BKK harus di- *mapping* secara detil apakah itu BKK Sarpras, BKK Pilkades, atau BKK TMMD (sesuai dokumen SK Bupati).
 3. **Syarat Dokumen (Modul OCR):** File PDF yang diunggah staf pelaksana (yang akan dibaca RunPod/EasyOCR) harus divalidasi keutuhannya, memastikan dokumen seperti Surat Pengantar, Rekomendasi Camat, dan SPTJM terlampir dan terbaca datanya.
+4. **Print & Scan-Back TTE Basah (`/api/transactions/upload-scan`):** Setelah dokumen SPM/Kuitansi dicetak dan ditandatangani basah, operator mengunggah hasil scan kembali ke sistem untuk mengunci status transaksi menjadi `CAIR` dan menyimpan `file_kuitansi_id` di Appwrite Storage.
+5. **Persetujuan Regulasi HITL (`/admin/regulasi-approval`):** Perubahan parameter regulasi hasil ekstraksi AI masuk ke `staging_master_regulasi` dan baru aktif di `master_regulasi` setelah disetujui oleh `SUPER_ADMIN` / `KABID` (tercatat di `audit_log_regulasi`).

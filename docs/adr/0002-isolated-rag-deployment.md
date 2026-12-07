@@ -18,7 +18,7 @@ Kami memutuskan untuk menerapkan **Isolated Standalone RAG Architecture** dengan
 
 ```mermaid
 flowchart TD
-    A["Next.js App (Bakeuda Server)"] -->|1. SSE Client| B["Local MCP Server (Port 8000)"]
+    A["Next.js App (Bakeuda Server)"] -->|1. SSE Client| B["Local MCP Server (Port 8005)"]
     B -->|2. Query (Namespace: purbalingga_legal)| C["Local PostgreSQL + pgvector DB"]
     C -->|3. Vector Search| D["Purbalingga RAG Data Store"]
     E["Purbalingga ETL Ingestion pipeline"] -->|4. Indexing (nomic-embed-text)| C
@@ -35,7 +35,7 @@ flowchart TD
     *   Next.js API akan menggunakan variabel `.env` dinamis untuk mengarahkan MCP Client ke server internal Purbalingga:
         ```env
         NEXT_PUBLIC_APPWRITE_ENDPOINT="https://[ip-appwrite-lokal]/v1"
-        MCP_SERVER_URL="http://localhost:8000"
+        MCP_SERVER_URL="http://127.0.0.1:8005"
         RAG_NAMESPACE="purbalingga_legal"
         ```
 4.  **Resilient Fallback Local Registry:**
