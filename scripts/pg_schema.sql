@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS admin_settings (
   active BOOLEAN DEFAULT FALSE,
   "updatedAt" TEXT,
   "monthlyUsageCostUsd" DOUBLE PRECISION DEFAULT 0,
-  "monthlyBudgetLimitUsd" DOUBLE PRECISION DEFAULT 50,
+  "monthlyBudgetLimitUsd" DOUBLE PRECISION DEFAULT 6.25,
   updated_by TEXT,
   reason TEXT,
   "$createdAt" TIMESTAMPTZ DEFAULT NOW(),

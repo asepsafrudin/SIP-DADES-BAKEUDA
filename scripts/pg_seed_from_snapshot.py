@@ -76,7 +76,7 @@ def main():
     # 5. Default admin_settings (kill_switch_state)
     stmts.append(
         f'INSERT INTO admin_settings ("$id", setting_key, setting_value, active, "updatedAt", "monthlyUsageCostUsd", "monthlyBudgetLimitUsd", updated_by, reason) '
-        f"VALUES ('kill_switch_state', 'ai_ocr_kill_switch', 'false', FALSE, NOW()::text, 0, 50.0, 'system-seed', 'Operational Normal') "
+        f"VALUES ('kill_switch_state', 'ai_ocr_kill_switch', 'false', FALSE, NOW()::text, 0, 6.25, 'system-seed', 'Operational Normal') "
         f'ON CONFLICT ("$id") DO NOTHING;'
     )
 

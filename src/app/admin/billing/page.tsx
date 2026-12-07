@@ -37,7 +37,7 @@ export default function BillingPage() {
     active: false,
     reason: 'Operational Normal',
     monthlyUsageCostUsd: 0,
-    monthlyBudgetLimitUsd: 50.00
+    monthlyBudgetLimitUsd: 6.25
   });
   const [loading, setLoading] = useState(true);
 

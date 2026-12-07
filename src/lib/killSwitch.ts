@@ -55,7 +55,7 @@ export async function getKillSwitchState(): Promise<KillSwitchState> {
         reason: 'Operational Normal',
         updatedAt: new Date().toISOString(),
         monthlyUsageCostUsd: 0,
-        monthlyBudgetLimitUsd: 50.00,
+        monthlyBudgetLimitUsd: 6.25,
       };
       try {
         await databases.createDocument(DB_ID, COLLECTION_ID, DOCUMENT_ID, { ...defaultState });
@@ -73,7 +73,7 @@ export async function getKillSwitchState(): Promise<KillSwitchState> {
       reason: 'DB Read Error — Fallback to Operational Normal',
       updatedAt: new Date().toISOString(),
       monthlyUsageCostUsd: 0,
-      monthlyBudgetLimitUsd: 50.00,
+      monthlyBudgetLimitUsd: 6.25,
     };
   }
 }
