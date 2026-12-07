@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Client, Databases, Query, ID } from 'node-appwrite';
+import { databases, Query, ID } from '@/lib/pgDb';
 import { logger } from '@/utils/logger';
 import { verifyAuth } from '@/lib/authMiddleware';
 import { normalizeRules, validateTransaction } from '@/lib/validations/ruleEvaluator';
@@ -25,17 +25,11 @@ const levenshtein = (a: string, b: string) => {
   return matrix[a.length][b.length];
 };
 
-const client = new Client()
-    .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT!)
-    .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID!)
-    .setKey(process.env.APPWRITE_API_KEY!);
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 
 export async function POST(req: NextRequest) {
-  // Auth Guard: Hanya BAKEUDA & SUPER_ADMIN yang boleh simpan transaksi pencairan
-  const auth = await verifyAuth(req, ['SUPER_ADMIN', 'BAKEUDA']);
+  // Auth Guard: ADMIN & USER boleh simpan draf transaksi pencairan
+  const auth = await verifyAuth(req, ['ADMIN', 'USER']);
   if (!auth.authorized) return auth.response!;
 
   try {
@@ -94,6 +88,11 @@ export async function POST(req: NextRequest) {
         // Ambil ID Desa yang tepat
         const desaId = matchedDesa.$id;
 
+        // Validasi nominal pengajuan harus positif
+        if (!item.nominal || Number(item.nominal) <= 0) {
+          throw new Error(`Nominal pengajuan untuk "${matchedDesa.nama_desa}" harus lebih besar dari 0.`);
+        }
+
         // 2. Pencarian Pagu Alokasi
         const paguQuery = await databases.listDocuments(DB_ID, 'pagu_alokasi', [
           Query.equal('desa', desaId),
@@ -103,7 +102,7 @@ export async function POST(req: NextRequest) {
 
         // Sesuai Aturan Bisnis: Jika pagu tidak ada, Tolak Transaksi!
         if (paguQuery.total === 0) {
-          throw new Error(`Pagu Alokasi untuk "${desaQuery.documents[0].nama_desa}" belum dibuat.`);
+          throw new Error(`Pagu Alokasi untuk "${matchedDesa.nama_desa}" belum dibuat.`);
         }
         const paguId = paguQuery.documents[0].$id;
 
@@ -111,7 +110,7 @@ export async function POST(req: NextRequest) {
         // Mengecek apakah sudah ada transaksi DRAFT dengan Pagu dan Nomor Rekomendasi yang sama
         if (no_surat) {
           const dupQuery = await databases.listDocuments(DB_ID, 'transaksi_pencairan', [
-            Query.equal('pagu', paguId),
+            Query.equal('pagu_id', paguId),
             Query.equal('status_verifikasi', 'DRAFT'),
             Query.equal('no_rekomendasi', no_surat)
           ]);
@@ -177,8 +176,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  // Auth Guard: Hanya BAKEUDA & SUPER_ADMIN yang boleh menyetujui transaksi
-  const auth = await verifyAuth(req, ['SUPER_ADMIN', 'BAKEUDA']);
+  // Auth Guard: Hanya ADMIN yang boleh menyetujui/menolak transaksi
+  const auth = await verifyAuth(req, ['ADMIN']);
   if (!auth.authorized) return auth.response!;
 
   try {
@@ -195,6 +194,15 @@ export async function PATCH(req: NextRequest) {
 
     // 1. Ambil dokumen transaksi pencairan
     const doc = await databases.getDocument(DB_ID, 'transaksi_pencairan', id);
+    const currentStatus = doc.status_verifikasi || doc.status || 'DRAFT';
+
+    // State Machine Guard: Transaksi CAIR bersifat final
+    if (currentStatus === 'CAIR') {
+      return NextResponse.json(
+        { error: 'Transaksi yang sudah berstatus CAIR bersifat final dan tidak dapat diubah kembali.' },
+        { status: 409 }
+      );
+    }
 
     // 2. Jika status berubah menjadi DISETUJUI, jalankan Symbolic Rule Engine
     if (status === 'DISETUJUI') {
@@ -203,12 +211,12 @@ export async function PATCH(req: NextRequest) {
       try {
         const paguDoc = await databases.getDocument(DB_ID, 'pagu_alokasi', doc.pagu ?? doc.pagu_id);
         tahunAnggaran = paguDoc.tahun_anggaran || 2026;
-      } catch (err) {
+      } catch {
         logger.warn('TRANSACTIONS_PATCH', `Gagal mengambil tahun_anggaran dari pagu: ${doc.pagu ?? doc.pagu_id}`);
       }
 
       // Ambil regulasi aktif
-      let rulesJson: any = {
+      let rulesJson: Record<string, unknown> = {
         tahun_anggaran: tahunAnggaran,
         perbup_add: { limit_bulanan: 0.08333 },
         bpjs: { iuran_pemda_pct: 0.04, bulan_potongan: 'Januari' }
@@ -225,7 +233,7 @@ export async function PATCH(req: NextRequest) {
             ? JSON.parse(regRes.documents[0].rules_json)
             : regRes.documents[0].rules_json;
         }
-      } catch (err) {
+      } catch {
         logger.warn('TRANSACTIONS_PATCH', 'Gagal memuat master_regulasi dari DB, menggunakan fallback default');
       }
 
@@ -263,7 +271,8 @@ export async function PATCH(req: NextRequest) {
 
     // 3. Update status transaksi di database
     const updatedDoc = await databases.updateDocument(DB_ID, 'transaksi_pencairan', id, {
-      status_verifikasi: status
+      status_verifikasi: status,
+      status: status
     });
 
     return NextResponse.json({
@@ -272,8 +281,9 @@ export async function PATCH(req: NextRequest) {
       data: updatedDoc
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('TRANSACTIONS_PATCH', 'Gagal memperbarui status transaksi', error);
-    return NextResponse.json({ error: error.message || 'Server Error' }, { status: 500 });
+    const message = error instanceof Error ? error.message : 'Server Error';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
