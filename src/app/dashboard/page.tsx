@@ -3,10 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import SidebarLayout from '@/components/layout/SidebarLayout';
-import { databases } from '@/lib/appwrite';
-import { Query } from 'appwrite';
-
-const DB_ID = 'sipdades_db';
 
 interface PaguSummary {
   jenis_dana: string;
@@ -116,33 +112,12 @@ export default function DashboardPage() {
   useEffect(() => {
     async function fetchOverview() {
       try {
-        // Fetch master desa count
-        const desaRes = await databases.listDocuments(DB_ID, 'master_desa', [
-          Query.limit(1),
-        ]);
-        setTotalDesa(desaRes.total);
-
-        // Fetch pagu summary
-        const paguRes = await databases.listDocuments(DB_ID, 'pagu_alokasi', [
-          Query.limit(500),
-        ]);
-
-        // Aggregate by jenis_dana
-        const aggregated: Record<string, PaguSummary> = {};
-        for (const doc of paguRes.documents) {
-          const jenis = (doc as any).jenis_dana || 'Lainnya';
-          if (!aggregated[jenis]) {
-            aggregated[jenis] = {
-              jenis_dana: jenis,
-              total_pagu: 0,
-              total_realisasi: 0,
-            };
-          }
-          aggregated[jenis].total_pagu += (doc as any).pagu_total || 0;
-          aggregated[jenis].total_realisasi +=
-            (doc as any).realisasi_kumulatif || 0;
+        const res = await fetch('/api/dashboard/summary');
+        const json = await res.json();
+        if (res.ok && json.status === 'success') {
+          setTotalDesa(json.totalDesa || 0);
+          setPaguData(json.paguData || []);
         }
-        setPaguData(Object.values(aggregated));
       } catch {
         // silently handle — data might not exist yet
         setPaguData([]);

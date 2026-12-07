@@ -1,12 +1,6 @@
-import { Client, Databases, Query, ID } from 'node-appwrite';
+import { databases, Query, ID } from '@/lib/pgDb';
 import { logger } from './logger';
 
-const client = new Client()
-  .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT!)
-  .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID!)
-  .setKey(process.env.APPWRITE_API_KEY!);
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 const COLLECTION_ID = 'rate_limit';
 

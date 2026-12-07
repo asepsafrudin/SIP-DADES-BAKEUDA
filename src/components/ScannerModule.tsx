@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { databases } from '@/lib/appwrite';
 
 interface ExtractedData {
   nama_desa: string;
@@ -55,9 +54,11 @@ export default function ScannerModule() {
   useEffect(() => {
     const fetchSumberDana = async () => {
       try {
-        const res = await databases.listDocuments('sipdades_db', 'master_sumber_dana');
-        setSumberDanaList(res.documents.map(d => ({ id: d.$id, nama: d.nama_sumber })));
-        if (res.documents.length > 0) setSelectedSumberDana(res.documents[0].$id);
+        const res = await fetch('/api/dashboard/summary');
+        const json = await res.json();
+        const list = json.sumberDanaList || [];
+        setSumberDanaList(list);
+        if (list.length > 0) setSelectedSumberDana(list[0].id);
       } catch (e) {
         console.error("Gagal load sumber dana", e);
       }

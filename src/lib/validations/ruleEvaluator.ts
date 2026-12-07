@@ -1,4 +1,4 @@
-import { Databases, Query } from 'node-appwrite';
+import { PgDatabases, Query } from '@/lib/pgDb';
 import { logger } from '@/utils/logger';
 
 export interface NormalizedRules {
@@ -23,7 +23,37 @@ export interface ValidationResult {
 /**
  * Normalisasi data regulasi agar mendukung schema keluaran AI Gemini maupun schema Appwrite
  */
-export function normalizeRules(rawRules: any): NormalizedRules {
+export interface RawRulesInput {
+  tahun_anggaran?: number | string;
+  perbup_add?: {
+    addm_pct?: number;
+    addm_persentase?: number;
+    addp_pct?: number;
+    addp_persentase?: number;
+    limit_bulanan?: number;
+    limit_pencairan_bulanan?: number;
+    [key: string]: unknown;
+  };
+  perbup_bhpr?: {
+    min_alokasi_pajak_pct?: number;
+    min_alokasi_pajak_persentase?: number;
+    max_reward_petugas_pct?: number;
+    max_reward_petugas_persentase?: number;
+    [key: string]: unknown;
+  };
+  bpjs?: {
+    iuran_pemda_pct?: number;
+    iuran_pemda_persentase?: number;
+    iuran_pribadi_pct?: number;
+    iuran_pribadi_persentase?: number;
+    bulan_potongan?: string;
+    bulan_pemotongan_otomatis?: string;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+export function normalizeRules(rawRules: RawRulesInput): NormalizedRules {
   const addm_pct = rawRules.perbup_add?.addm_pct ?? rawRules.perbup_add?.addm_persentase ?? 0.70;
   const addp_pct = rawRules.perbup_add?.addp_pct ?? rawRules.perbup_add?.addp_persentase ?? 0.30;
   const limit_bulanan = rawRules.perbup_add?.limit_bulanan ?? rawRules.perbup_add?.limit_pencairan_bulanan ?? 0.08333;
@@ -61,7 +91,7 @@ const MASTER_SUMBER = {
  * Validasi transaksi keuangan desa terhadap aturan Perbup yang dinamis (Rules-as-Code)
  */
 export async function validateTransaction(
-  databases: Databases,
+  databases: PgDatabases,
   dbId: string,
   transaction: {
     $id?: string;
@@ -80,42 +110,43 @@ export async function validateTransaction(
 
   const { desa_id, jenis_dana, bulan_penyaluran, tahap_ke, nominal_pengajuan, potongan_bpjs } = transaction;
 
+  // 0. Validasi Dasar Nominal
+  if (!Number.isFinite(nominal_pengajuan) || nominal_pengajuan <= 0) {
+    errors.push('Nominal pengajuan harus berupa angka lebih besar dari Rp 0.');
+    return { valid: false, errors, warnings, pasalRujukan };
+  }
+
+  if (!Number.isFinite(potongan_bpjs) || potongan_bpjs < 0 || potongan_bpjs > nominal_pengajuan) {
+    errors.push('Potongan BPJS tidak valid (harus >= 0 dan tidak melebihi nominal pengajuan).');
+    return { valid: false, errors, warnings, pasalRujukan };
+  }
+
   // Ambil nama desa & kecamatan untuk log
   let namaDesa = 'Desa';
+  let statusPbb: boolean | string | undefined;
   try {
     const desaDoc = await databases.getDocument(dbId, 'master_desa', desa_id);
     namaDesa = desaDoc.nama_desa;
-  } catch (err) {
+    statusPbb = desaDoc.status_pbb_lunas;
+  } catch {
     logger.warn('RULE_EVALUATOR', `Gagal mengambil dokumen master_desa untuk id: ${desa_id}`);
+  }
+
+  const paguTotal = await findPaguTotal(databases, dbId, desa_id, rules.tahun_anggaran, jenis_dana);
+
+  // Validasi Plafon Pagu Tahunan untuk semua jenis dana (jika pagu tersedia, atau wajib untuk ADD)
+  if (paguTotal > 0) {
+    const cumulativeAnnualSum = await sumAnnualRealization(databases, dbId, desa_id, jenis_dana, transaction.$id);
+    if (cumulativeAnnualSum + nominal_pengajuan > paguTotal + 100) {
+      errors.push(
+        `Total akumulasi ${jenis_dana} (Rp ${(cumulativeAnnualSum + nominal_pengajuan).toLocaleString('id-ID')}) melebihi sisa pagu tahunan Rp ${Math.round(paguTotal).toLocaleString('id-ID')}.`
+      );
+      pasalRujukan.push(`Pagu Anggaran ${jenis_dana} TA ${rules.tahun_anggaran}`);
+    }
   }
 
   // 1. Validasi Aturan ADD (Alokasi Dana Desa)
   if (jenis_dana === 'ADD') {
-    // Cari pagu ADD desa berjalan
-    let paguTotal = 0;
-    try {
-      const paguQuery = await databases.listDocuments(dbId, 'pagu_alokasi', [
-        Query.equal('desa', desa_id),
-        Query.equal('tahun_anggaran', rules.tahun_anggaran),
-        Query.equal('sumber_dana', MASTER_SUMBER.ADD)
-      ]);
-
-      if (paguQuery.total > 0) {
-        paguTotal = paguQuery.documents[0].total_pagu_bruto ?? paguQuery.documents[0].pagu_total ?? 0;
-      } else {
-        // Fallback: coba query tanpa pencocokan sumber_dana ID
-        const paguFallback = await databases.listDocuments(dbId, 'pagu_alokasi', [
-          Query.equal('desa', desa_id),
-          Query.equal('tahun_anggaran', rules.tahun_anggaran)
-        ]);
-        if (paguFallback.total > 0) {
-          paguTotal = paguFallback.documents[0].total_pagu_bruto ?? paguFallback.documents[0].pagu_total ?? 0;
-        }
-      }
-    } catch (err) {
-      logger.error('RULE_EVALUATOR', `Error mencari pagu alokasi desa: ${desa_id}`, err);
-    }
-
     if (paguTotal === 0) {
       errors.push(`Pagu Alokasi ADD untuk desa ${namaDesa} belum di-setup di database untuk TA ${rules.tahun_anggaran}.`);
       return { valid: false, errors, warnings, pasalRujukan };
@@ -131,11 +162,10 @@ export async function validateTransaction(
         Query.equal('desa_id', desa_id),
         Query.equal('bulan_penyaluran', bulan_penyaluran),
         Query.equal('jenis_dana', 'ADD'),
-        Query.limit(100)
+        Query.limit(500)
       ]);
 
       existingTrx.documents.forEach((doc) => {
-        // Jangan jumlahkan transaksi berjalan atau transaksi yang DITOLAK
         if (doc.$id !== transaction.$id && doc.status_verifikasi !== 'DITOLAK' && doc.status !== 'DITOLAK') {
           cumulativeMonthSum += doc.nominal_pengajuan ?? 0;
         }
@@ -171,16 +201,12 @@ export async function validateTransaction(
   if (jenis_dana === 'BHPR') {
     // Syarat Tahap II (40%): Setoran PBB-P2 Wajib 100% Lunas
     if (tahap_ke.toLowerCase().includes('tahap ii') || tahap_ke.toLowerCase().includes('tahap 2')) {
-      try {
-        const desaDoc = await databases.getDocument(dbId, 'master_desa', desa_id);
-        const statusPbb = desaDoc.status_pbb_lunas;
-        if (statusPbb !== true && statusPbb !== 'LUNAS') {
-          errors.push(`Pencairan BHPR Tahap II untuk Desa ${namaDesa} ditunda karena setoran Pajak Bumi dan Bangunan (PBB-P2) desa belum lunas 100%.`);
-          pasalRujukan.push('Pasal 8 Perbup No. 9 Tahun 2025 (Penyaluran Tahap II BHPR)');
-        }
-      } catch (err) {
+      if (statusPbb === undefined) {
         errors.push(`Tidak dapat memverifikasi status PBB-P2 untuk Desa ${namaDesa}. Pencairan ditunda.`);
         pasalRujukan.push('Pasal 8 Perbup No. 9 Tahun 2025');
+      } else if (statusPbb !== true && statusPbb !== 'LUNAS') {
+        errors.push(`Pencairan BHPR Tahap II untuk Desa ${namaDesa} ditunda karena setoran Pajak Bumi dan Bangunan (PBB-P2) desa belum lunas 100%.`);
+        pasalRujukan.push('Pasal 8 Perbup No. 9 Tahun 2025 (Penyaluran Tahap II BHPR)');
       }
     }
   }
@@ -191,4 +217,77 @@ export async function validateTransaction(
     warnings,
     pasalRujukan
   };
+}
+
+/**
+ * Mencari total pagu anggaran desa untuk jenis dana & tahun anggaran tertentu.
+ */
+async function findPaguTotal(
+  databases: PgDatabases,
+  dbId: string,
+  desaId: string,
+  tahunAnggaran: number,
+  jenisDana: string
+): Promise<number> {
+  const sumberMap: Record<string, string> = {
+    ADD: MASTER_SUMBER.ADD,
+    BKK: MASTER_SUMBER.BKK_SARPRAS,
+    BKK_SARPRAS: MASTER_SUMBER.BKK_SARPRAS,
+    BHPR: MASTER_SUMBER.BHPR,
+  };
+  const sumberId = sumberMap[jenisDana];
+
+  try {
+    if (sumberId) {
+      const paguQuery = await databases.listDocuments(dbId, 'pagu_alokasi', [
+        Query.equal('desa', desaId),
+        Query.equal('tahun_anggaran', tahunAnggaran),
+        Query.equal('sumber_dana', sumberId)
+      ]);
+      if (paguQuery.total > 0) {
+        return paguQuery.documents[0].total_pagu_bruto ?? paguQuery.documents[0].pagu_total ?? 0;
+      }
+    }
+
+    if (jenisDana === 'ADD') {
+      const paguFallback = await databases.listDocuments(dbId, 'pagu_alokasi', [
+        Query.equal('desa', desaId),
+        Query.equal('tahun_anggaran', tahunAnggaran)
+      ]);
+      if (paguFallback.total > 0) {
+        return paguFallback.documents[0].total_pagu_bruto ?? paguFallback.documents[0].pagu_total ?? 0;
+      }
+    }
+  } catch (err) {
+    logger.error('RULE_EVALUATOR', `Error mencari pagu alokasi desa: ${desaId}`, err);
+  }
+  return 0;
+}
+
+/**
+ * Menghitung total realisasi/pengajuan non-DITOLAK untuk desa dan jenis dana tertentu.
+ */
+async function sumAnnualRealization(
+  databases: PgDatabases,
+  dbId: string,
+  desaId: string,
+  jenisDana: string,
+  excludeTransactionId?: string
+): Promise<number> {
+  let total = 0;
+  try {
+    const trxList = await databases.listDocuments(dbId, 'transaksi_pencairan', [
+      Query.equal('desa_id', desaId),
+      Query.equal('jenis_dana', jenisDana),
+      Query.limit(500)
+    ]);
+    for (const doc of trxList.documents) {
+      if (doc.$id !== excludeTransactionId && doc.status_verifikasi !== 'DITOLAK' && doc.status !== 'DITOLAK') {
+        total += doc.nominal_pengajuan ?? 0;
+      }
+    }
+  } catch (err) {
+    logger.error('RULE_EVALUATOR', `Gagal menghitung realisasi tahunan ${jenisDana} untuk desa ${desaId}`, err);
+  }
+  return total;
 }

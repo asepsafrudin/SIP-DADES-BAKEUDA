@@ -1,20 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Client, Databases, Query } from 'node-appwrite';
+import { databases, Query } from '@/lib/pgDb';
 import { verifyAuth } from '@/lib/authMiddleware';
 import { logger } from '@/utils/logger';
 
-const client = new Client();
-if (process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT) {
-  client.setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT);
-}
-if (process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID) {
-  client.setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID);
-}
-if (process.env.APPWRITE_API_KEY) {
-  client.setKey(process.env.APPWRITE_API_KEY);
-}
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 
 export async function GET(req: NextRequest) {

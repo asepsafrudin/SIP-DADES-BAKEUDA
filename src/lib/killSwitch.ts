@@ -1,4 +1,4 @@
-import { Client, Databases, ID, Query } from 'node-appwrite';
+import { databases } from '@/lib/pgDb';
 import { logger } from '@/utils/logger';
 
 /**
@@ -28,23 +28,14 @@ interface KillSwitchState {
 // In-memory cache — diisi saat pertama kali dibaca dari DB
 let cachedState: KillSwitchState | null = null;
 
-function buildClient(): Databases {
-  const client = new Client()
-    .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT!)
-    .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID!)
-    .setKey(process.env.APPWRITE_API_KEY!);
-  return new Databases(client);
-}
-
 /**
- * Baca state dari Appwrite DB.
- * Jika koleksi/dokumen belum ada, inisialisasi dengan nilai default dan buat dokumennya.
+ * Baca state dari PostgreSQL DB.
+ * Jika dokumen belum ada, inisialisasi dengan nilai default dan buat barisnya.
  */
 export async function getKillSwitchState(): Promise<KillSwitchState> {
   // Kembalikan cache jika sudah ada (fresh untuk siklus hidup instance ini)
   if (cachedState) return { ...cachedState };
 
-  const databases = buildClient();
   try {
     const doc = await databases.getDocument(DB_ID, COLLECTION_ID, DOCUMENT_ID);
     cachedState = {
@@ -67,7 +58,7 @@ export async function getKillSwitchState(): Promise<KillSwitchState> {
         monthlyBudgetLimitUsd: 50.00,
       };
       try {
-        await databases.createDocument(DB_ID, COLLECTION_ID, DOCUMENT_ID, defaultState);
+        await databases.createDocument(DB_ID, COLLECTION_ID, DOCUMENT_ID, { ...defaultState });
       } catch (createErr: any) {
         // Koleksi mungkin belum ada — jalankan setup script terpisah
         logger.warn('AI_KILL_SWITCH', 'Gagal membuat dokumen kill-switch. Koleksi admin_settings mungkin belum ada.', createErr.message);
@@ -104,7 +95,6 @@ export async function setKillSwitchState(
 
   cachedState = newState;
 
-  const databases = buildClient();
   try {
     await databases.updateDocument(DB_ID, COLLECTION_ID, DOCUMENT_ID, {
       active: newState.active,
@@ -136,7 +126,6 @@ export async function recordAiUsage(costUsd: number): Promise<KillSwitchState> {
   // Perbarui cache dulu supaya respons cepat
   cachedState = { ...current, monthlyUsageCostUsd: updatedCost };
 
-  const databases = buildClient();
   try {
     await databases.updateDocument(DB_ID, COLLECTION_ID, DOCUMENT_ID, {
       monthlyUsageCostUsd: updatedCost,

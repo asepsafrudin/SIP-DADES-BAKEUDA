@@ -1,8 +1,4 @@
-import { useState, useCallback, useRef, useEffect } from 'react';
-import { databases } from '@/lib/appwrite';
-import { Query, ID } from 'appwrite';
-
-const DB_ID = 'sipdades_db';
+import { useState, useCallback, useEffect } from 'react';
 
 export interface Transaction {
   $id: string;
@@ -20,28 +16,25 @@ export function useAddTransactions(bulan: string) {
   const [data, setData] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  
-  const fetcherRef = useRef(async () => {
-    const response = await databases.listDocuments(DB_ID, 'transaksi_pencairan', [
-      Query.equal('jenis_dana', 'ADD'),
-      Query.equal('bulan_penyaluran', bulan),
-      Query.limit(300)
-    ]);
-    return response.documents as unknown as Transaction[];
-  });
 
   const refetch = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetcherRef.current();
-      setData(result);
+      const res = await fetch(`/api/add?bulan=${encodeURIComponent(bulan)}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Gagal memuat transaksi ADD');
+      const rows = (json.data || []).map((row: Record<string, unknown>) => ({
+        ...row,
+        $id: String(row.$id || row.id || ''),
+      }));
+      setData(rows as Transaction[]);
     } catch (err) {
       setError(err as Error);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [bulan]);
 
   useEffect(() => {
     if (bulan) {

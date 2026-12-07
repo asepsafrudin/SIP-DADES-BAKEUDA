@@ -84,31 +84,31 @@ export default function BillingPage() {
   // Convert USD costs to IDR (using 16000 exchange rate)
   const runpodCostIdr = Math.round(killSwitch.monthlyUsageCostUsd * 0.7 * 16000);
   const geminiCostIdr = Math.round(killSwitch.monthlyUsageCostUsd * 0.3 * 16000);
-  const appwriteCostIdr = 150000;
+  const pgCostIdr = 0;
   const vercelCostIdr = 0;
 
-  const totalCost = appwriteCostIdr + runpodCostIdr + geminiCostIdr + vercelCostIdr;
+  const totalCost = pgCostIdr + runpodCostIdr + geminiCostIdr + vercelCostIdr;
   const budgetLimitIdr = Math.round(killSwitch.monthlyBudgetLimitUsd * 16000);
 
   const services = [
     {
-      name: 'Appwrite Cloud',
-      category: 'Database & Auth',
-      usage: '2.1 GB Storage / 14.2 GB Bandwidth',
-      cost: appwriteCostIdr,
-      status: 'active' as const,
+      name: 'PostgreSQL Lokal',
+      category: 'Database & Storage Lokal',
+      usage: 'sipdades_db (port 5433) • Self-hosted',
+      cost: pgCostIdr,
+      status: 'free' as const,
     },
     {
       name: 'RunPod Serverless GPU',
-      category: 'AI / OCR Engine',
+      category: 'AI / OCR Engine (Fallback)',
       usage: `${Math.round(killSwitch.monthlyUsageCostUsd * 1000)} detik GPU • real usage`,
       cost: runpodCostIdr,
       status: killSwitch.active ? ('paused' as const) : ('active' as const),
     },
     {
-      name: 'Google Gemini API',
-      category: 'AI Refinement',
-      usage: 'Real-time extraction usage',
+      name: 'OpenRouter Gemini Vision',
+      category: 'AI OCR & Policy Compiler',
+      usage: 'google/gemini-3.5-flash • real-time',
       cost: geminiCostIdr,
       status: killSwitch.active ? ('paused' as const) : ('active' as const),
     },

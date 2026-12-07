@@ -1,20 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Client, Databases, Query, ID } from 'node-appwrite';
+import { databases, Query, ID } from '@/lib/pgDb';
 import { verifyAuth } from '@/lib/authMiddleware';
 import { logger } from '@/utils/logger';
 
-const client = new Client();
-if (process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT) {
-  client.setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT);
-}
-if (process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID) {
-  client.setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID);
-}
-if (process.env.APPWRITE_API_KEY) {
-  client.setKey(process.env.APPWRITE_API_KEY);
-}
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 
 export async function GET(request: NextRequest) {
@@ -73,8 +61,24 @@ export async function POST(request: NextRequest) {
 
     const netNominal = (Number(nominal_pengajuan) || 0) - (Number(potongan_bpjs) || 0);
 
+    // Cari pagu_alokasi ADD untuk desa ini agar relasi pagu_id terisi
+    let paguId: string | undefined;
+    try {
+      const paguRes = await databases.listDocuments(DB_ID, 'pagu_alokasi', [
+        Query.equal('desa', desa_id),
+        Query.equal('sumber_dana', '6a64bfd90021763084f9'),
+        Query.limit(1)
+      ]);
+      if (paguRes.total > 0) {
+        paguId = paguRes.documents[0].$id;
+      }
+    } catch {
+      // Lanjutkan tanpa pagu_id jika belum ada
+    }
+
     const createdDoc = await databases.createDocument(DB_ID, 'transaksi_pencairan', ID.unique(), {
       desa_id,
+      pagu_id: paguId,
       jenis_dana: 'ADD',
       bulan_penyaluran: bulan_penyaluran || 'Agustus 2026',
       nominal_pengajuan: Number(nominal_pengajuan),
@@ -82,7 +86,8 @@ export async function POST(request: NextRequest) {
       nominal_pencairan_net: netNominal,
       keterangan: keterangan || 'Penyaluran ADD Bulanan',
       no_rekomendasi: no_rekomendasi || '',
-      status_verifikasi: 'DRAFT'
+      status_verifikasi: 'DRAFT',
+      status: 'DRAFT'
     });
 
     return NextResponse.json({

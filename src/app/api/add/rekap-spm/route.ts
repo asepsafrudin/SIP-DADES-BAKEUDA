@@ -1,16 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Client, Databases, Query } from 'node-appwrite';
+import { databases, Query } from '@/lib/pgDb';
 const PdfPrinter = require('pdfmake');
 import type { TDocumentDefinitions } from 'pdfmake/interfaces';
 
 export const maxDuration = 180;
 
-const client = new Client()
-    .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT!)
-    .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID!)
-    .setKey(process.env.APPWRITE_API_KEY!);
-
-const databases = new Databases(client);
 const DB_ID = "sipdades_db";
 
 const fonts = {

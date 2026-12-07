@@ -1,17 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Client, Databases, Query, ID } from 'node-appwrite';
+import { databases, Query, ID } from '@/lib/pgDb';
 import * as xlsx from 'xlsx';
 
 import { verifyAuth } from '@/lib/authMiddleware';
 
 export const maxDuration = 180;
 
-const client = new Client()
-    .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT!)
-    .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID!)
-    .setKey(process.env.APPWRITE_API_KEY!);
-
-const databases = new Databases(client);
 const DB_ID = "sipdades_db";
 
 export async function POST(req: NextRequest) {

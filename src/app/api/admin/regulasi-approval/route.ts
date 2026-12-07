@@ -1,14 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { Client, Databases, Query, ID } from 'node-appwrite';
+import { databases, Query, ID } from '@/lib/pgDb';
 import { verifyAuth } from '@/lib/authMiddleware';
 import { logger } from '@/utils/logger';
 
-const client = new Client()
-  .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT!)
-  .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID!)
-  .setKey(process.env.APPWRITE_API_KEY!);
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 const REGULASI_COL = 'master_regulasi';
 const AUDIT_LOG_COL = 'audit_log_regulasi';
