@@ -85,18 +85,20 @@ export async function POST(request: NextRequest) {
     };
 
     try {
-      await databases.createDocument(DB_ID, 'master_regulasi', ID.unique(), {
+      await databases.createDocument(DB_ID, 'staging_master_regulasi', ID.unique(), {
         tahun_anggaran: Number(tahun_target || 2027),
         rules_json: JSON.stringify(rulesToSave),
-        nama_peraturan: rulesToSave.perbup_add?.nomor || `Perbup TA ${tahun_target || 2027}`
+        nama_peraturan: rulesToSave.perbup_add?.nomor || rulesToSave.perbup_add?.nomor_peraturan || `Perbup TA ${tahun_target || 2027}`,
+        is_active: false,
+        status_persetujuan: 'PENDING'
       });
     } catch (dbErr) {
-      logger.warn('API_REGULASI', 'master_regulasi collection insert skipped', dbErr);
+      logger.warn('API_REGULASI', 'staging_master_regulasi insert skipped', dbErr);
     }
 
     return NextResponse.json({
       status: 'success',
-      message: `Berhasil menduplikasi/menyimpan parameter regulasi TA ${tahun_target || 2027}.`,
+      message: `Berhasil menyimpan draf regulasi TA ${tahun_target || 2027} ke staging untuk persetujuan Admin.`,
       data: rulesToSave,
     });
 

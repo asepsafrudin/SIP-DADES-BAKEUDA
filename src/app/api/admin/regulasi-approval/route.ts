@@ -1,41 +1,51 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { databases, Query, ID } from '@/lib/pgDb';
+import { databases, pgPool, Query, ID } from '@/lib/pgDb';
 import { verifyAuth } from '@/lib/authMiddleware';
 import { logger } from '@/utils/logger';
 
 const DB_ID = 'sipdades_db';
 const REGULASI_COL = 'master_regulasi';
+const STAGING_COL = 'staging_master_regulasi';
 const AUDIT_LOG_COL = 'audit_log_regulasi';
 
 export async function GET(request: NextRequest) {
-  // Auth Guard: Only BAKEUDA or SUPER_ADMIN can manage regulatory approvals
-  const auth = await verifyAuth(request, ['SUPER_ADMIN', 'BAKEUDA']);
+  const auth = await verifyAuth(request, ['ADMIN']);
   if (!auth.authorized) return auth.response!;
 
   try {
-    const list = await databases.listDocuments(DB_ID, REGULASI_COL, [
-      Query.orderDesc('tahun_anggaran'),
-      Query.limit(100)
+    const [stagingList, prodList] = await Promise.all([
+      databases.listDocuments(DB_ID, STAGING_COL, [Query.orderDesc('tahun_anggaran'), Query.limit(100)]),
+      databases.listDocuments(DB_ID, REGULASI_COL, [Query.orderDesc('tahun_anggaran'), Query.limit(100)]),
     ]);
+
+    const combined = [
+      ...stagingList.documents
+        .filter((d) => d.status_persetujuan !== 'APPROVED')
+        .map((d) => ({ ...d, source_table: STAGING_COL })),
+      ...prodList.documents.map((d) => ({ ...d, source_table: REGULASI_COL })),
+    ];
 
     return NextResponse.json({
       status: 'success',
-      total: list.total,
-      data: list.documents
+      total: combined.length,
+      data: combined,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     logger.error('REGULASI_APPROVAL_GET', 'Failed to retrieve regulations list', err);
-    return NextResponse.json({ error: err.message || 'Failed to list regulations.' }, { status: 500 });
+    const message = err instanceof Error ? err.message : 'Failed to list regulations.';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
 export async function POST(request: NextRequest) {
-  // Auth Guard: Only BAKEUDA or SUPER_ADMIN can execute approvals
-  const auth = await verifyAuth(request, ['SUPER_ADMIN', 'BAKEUDA']);
+  const auth = await verifyAuth(request, ['ADMIN']);
   if (!auth.authorized) return auth.response!;
 
+  const client = await pgPool.connect();
+  let inTx = false;
+
   try {
-    const body = await request.json();
+    const body = (await request.json()) as { regulasi_id?: string; action?: string; notes?: string };
     const { regulasi_id, action, notes } = body;
 
     if (!regulasi_id || !action) {
@@ -46,79 +56,111 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Action harus bernilai APPROVE atau REJECT.' }, { status: 400 });
     }
 
-    // 1. Get target regulation draft
-    const doc = await databases.getDocument(DB_ID, REGULASI_COL, regulasi_id);
-    const targetTahun = doc.tahun_anggaran;
-
-    const email = auth.context?.email || 'admin@sipdades.go.id';
-
-    if (action === 'APPROVE') {
-      // 2. Deactivate any other active regulations for the same tahun_anggaran
-      const others = await databases.listDocuments(DB_ID, REGULASI_COL, [
-        Query.equal('tahun_anggaran', targetTahun),
-        Query.equal('is_active', true),
-        Query.limit(50)
-      ]);
-
-      for (const otherDoc of others.documents) {
-        if (otherDoc.$id !== regulasi_id) {
-          await databases.updateDocument(DB_ID, REGULASI_COL, otherDoc.$id, {
-            is_active: false
-          });
-          logger.info('REGULASI_APPROVAL_POST', `Deactivated old regulation: ${otherDoc.$id} for year ${targetTahun}`);
-        }
-      }
-
-      // 3. Activate and approve the target draft
-      await databases.updateDocument(DB_ID, REGULASI_COL, regulasi_id, {
-        is_active: true,
-        status_persetujuan: 'APPROVED'
-      });
-
-      // 4. Write audit log
-      await databases.createDocument(DB_ID, AUDIT_LOG_COL, ID.unique(), {
-        regulasi_id,
-        tahun_anggaran: targetTahun,
-        approver_email: email,
-        action: 'APPROVE',
-        notes: notes || 'Disetujui untuk diaktifkan di production.',
-        timestamp: new Date().toISOString()
-      });
-
-      logger.info('REGULASI_APPROVAL_POST', `Regulation ${regulasi_id} successfully approved by ${email}`);
-
-      return NextResponse.json({
-        status: 'success',
-        message: `Regulasi ${doc.nama_peraturan || doc.$id} berhasil disetujui dan diaktifkan untuk TA ${targetTahun}.`
-      });
-
-    } else {
-      // action === 'REJECT'
-      await databases.updateDocument(DB_ID, REGULASI_COL, regulasi_id, {
-        is_active: false,
-        status_persetujuan: 'REJECTED'
-      });
-
-      // Write audit log
-      await databases.createDocument(DB_ID, AUDIT_LOG_COL, ID.unique(), {
-        regulasi_id,
-        tahun_anggaran: targetTahun,
-        approver_email: email,
-        action: 'REJECT',
-        notes: notes || 'Draf ditolak oleh verifikator.',
-        timestamp: new Date().toISOString()
-      });
-
-      logger.info('REGULASI_APPROVAL_POST', `Regulation ${regulasi_id} successfully rejected by ${email}`);
-
-      return NextResponse.json({
-        status: 'success',
-        message: `Regulasi draf ${doc.nama_peraturan || doc.$id} berhasil ditolak.`
-      });
+    // Cek apakah draf berasal dari staging_master_regulasi atau sudah ada di master_regulasi
+    let sourceTable = STAGING_COL;
+    let doc = await databases.getDocument(DB_ID, STAGING_COL, regulasi_id).catch(() => null);
+    if (!doc) {
+      sourceTable = REGULASI_COL;
+      doc = await databases.getDocument(DB_ID, REGULASI_COL, regulasi_id);
     }
 
-  } catch (err: any) {
+    const targetTahun = Number(doc.tahun_anggaran);
+    const email = auth.context?.email || 'admin@sipdades.go.id';
+
+    await client.query('BEGIN');
+    inTx = true;
+
+    if (action === 'APPROVE') {
+      // 1. Nonaktifkan regulasi aktif lain untuk tahun_anggaran yang sama di produksi
+      await client.query(
+        'UPDATE master_regulasi SET is_active = FALSE, "$updatedAt" = NOW() WHERE tahun_anggaran = $1 AND is_active = TRUE AND "$id" <> $2',
+        [targetTahun, regulasi_id]
+      );
+
+      let promotedId = regulasi_id;
+      if (sourceTable === STAGING_COL) {
+        // Promosikan dari staging_master_regulasi ke master_regulasi
+        promotedId = ID.unique();
+        await client.query(
+          `INSERT INTO master_regulasi ("$id", tahun_anggaran, nama_peraturan, rules_json, is_active, status_persetujuan)
+           VALUES ($1, $2, $3, $4, TRUE, 'APPROVED')`,
+          [promotedId, targetTahun, doc.nama_peraturan, doc.rules_json]
+        );
+        await client.query(
+          `UPDATE staging_master_regulasi
+           SET status_persetujuan = 'APPROVED', is_active = FALSE, "$updatedAt" = NOW()
+           WHERE "$id" = $1`,
+          [regulasi_id]
+        );
+      } else {
+        await client.query(
+          `UPDATE master_regulasi
+           SET is_active = TRUE, status_persetujuan = 'APPROVED', "$updatedAt" = NOW()
+           WHERE "$id" = $1`,
+          [regulasi_id]
+        );
+      }
+
+      await client.query(
+        `INSERT INTO ${AUDIT_LOG_COL} ("$id", regulasi_id, tahun_anggaran, approver_email, action, notes, timestamp)
+         VALUES ($1, $2, $3, $4, 'APPROVE', $5, $6)`,
+        [
+          ID.unique(),
+          promotedId,
+          targetTahun,
+          email,
+          notes || 'Disetujui dan dipromosikan dari staging ke production.',
+          new Date().toISOString(),
+        ]
+      );
+
+      await client.query('COMMIT');
+      inTx = false;
+
+      logger.info('REGULASI_APPROVAL_POST', `Regulation ${promotedId} approved by ${email}`);
+      return NextResponse.json({
+        status: 'success',
+        message: `Regulasi ${doc.nama_peraturan || doc.$id} berhasil disetujui dan diaktifkan untuk TA ${targetTahun}.`,
+      });
+    } else {
+      // REJECT
+      await client.query(
+        `UPDATE ${sourceTable}
+         SET is_active = FALSE, status_persetujuan = 'REJECTED', "$updatedAt" = NOW()
+         WHERE "$id" = $1`,
+        [regulasi_id]
+      );
+
+      await client.query(
+        `INSERT INTO ${AUDIT_LOG_COL} ("$id", regulasi_id, tahun_anggaran, approver_email, action, notes, timestamp)
+         VALUES ($1, $2, $3, $4, 'REJECT', $5, $6)`,
+        [
+          ID.unique(),
+          regulasi_id,
+          targetTahun,
+          email,
+          notes || 'Draf ditolak oleh verifikator.',
+          new Date().toISOString(),
+        ]
+      );
+
+      await client.query('COMMIT');
+      inTx = false;
+
+      logger.info('REGULASI_APPROVAL_POST', `Regulation ${regulasi_id} rejected by ${email}`);
+      return NextResponse.json({
+        status: 'success',
+        message: `Regulasi draf ${doc.nama_peraturan || doc.$id} berhasil ditolak.`,
+      });
+    }
+  } catch (err: unknown) {
+    if (inTx) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
     logger.error('REGULASI_APPROVAL_POST', 'Approval process failed', err);
-    return NextResponse.json({ error: err.message || 'Server Error' }, { status: 500 });
+    const message = err instanceof Error ? err.message : 'Server Error';
+    return NextResponse.json({ error: message }, { status: 500 });
+  } finally {
+    client.release();
   }
 }
