@@ -1,25 +1,10 @@
 import './dotenv-pre';
 
-import { Client, Databases, Query } from 'node-appwrite';
+import { databases, Query } from '../../src/lib/pgDb';
 import { validateTransaction, normalizeRules } from '../../src/lib/validations/ruleEvaluator';
 import { searchRag } from '../../src/lib/ragClient';
 import { rateLimit } from '../../src/utils/rateLimit';
 
-const projectId = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID;
-const endpoint = process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT;
-const apiKey = process.env.APPWRITE_API_KEY;
-
-if (!projectId || !endpoint || !apiKey) {
-  console.error('❌ Missing Appwrite configuration in .env');
-  process.exit(1);
-}
-
-const client = new Client()
-  .setEndpoint(endpoint)
-  .setProject(projectId)
-  .setKey(apiKey);
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 
 // Mock rules (dynamic perbup rules matching our schema)
