@@ -48,7 +48,7 @@ async function main() {
     await pool.query(
       `INSERT INTO users ("$id", email, name, password_hash, role, is_active)
        VALUES ($1, $2, $3, $4, $5, TRUE)
-       ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, role = EXCLUDED.role, is_active = TRUE`,
+       ON CONFLICT (email) DO UPDATE SET name = EXCLUDED.name, password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, is_active = TRUE`,
       [acc.id, acc.email, acc.name, acc.password_hash, acc.role]
     );
   }

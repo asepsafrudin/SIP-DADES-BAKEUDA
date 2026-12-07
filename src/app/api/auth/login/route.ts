@@ -6,10 +6,24 @@ import {
   signSessionToken,
   verifyPassword,
 } from '@/lib/authMiddleware';
+import { rateLimit } from '@/utils/rateLimit';
 import { logger } from '@/utils/logger';
 
 export async function POST(request: NextRequest) {
   try {
+    const cfIp = request.headers.get('cf-connecting-ip');
+    const fwdIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+    const clientIp = cfIp || fwdIp || 'unknown';
+
+    const limit = await rateLimit(`login:${clientIp}`, 10, 60 * 1000);
+    if (!limit.success) {
+      logger.warn('AUTH_LOGIN', 'Rate limit login terlampaui', { clientIp });
+      return NextResponse.json(
+        { error: 'Terlalu banyak percobaan login. Silakan coba lagi dalam 1 menit.' },
+        { status: 429 }
+      );
+    }
+
     const body = (await request.json()) as { email?: string; password?: string };
     const email = (body.email || '').trim().toLowerCase();
     const password = body.password || '';
@@ -55,7 +69,7 @@ export async function POST(request: NextRequest) {
     response.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
+      secure: request.nextUrl.protocol === 'https:',
       path: '/',
       maxAge: 60 * 60 * 12,
     });
