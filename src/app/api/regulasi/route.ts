@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
           status: 'success',
           tahun_anggaran: Number(tahun),
           data: rulesData,
-          source: 'appwrite_db'
+          source: 'postgresql_db'
         });
       }
     } catch {

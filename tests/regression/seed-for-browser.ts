@@ -1,16 +1,6 @@
 import './dotenv-pre';
-import { Client, Databases, Query } from 'node-appwrite';
+import { databases, Query, pgPool } from '../../src/lib/pgDb';
 
-const projectId = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID;
-const endpoint = process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT;
-const apiKey = process.env.APPWRITE_API_KEY;
-
-const client = new Client()
-  .setEndpoint(endpoint!)
-  .setProject(projectId!)
-  .setKey(apiKey!);
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 const TRANSAKSI_COL = 'transaksi_pencairan';
 
@@ -43,6 +33,7 @@ async function seed() {
     await databases.deleteDocument(DB_ID, TRANSAKSI_COL, targetId);
     console.log('CLEAN_SUCCESS');
   }
+  await pgPool.end();
 }
 
 seed().catch(err => {

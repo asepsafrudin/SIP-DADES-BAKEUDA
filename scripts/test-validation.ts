@@ -1,24 +1,9 @@
-import { Client, Databases, Query, ID } from 'node-appwrite';
+import { databases, Query, ID, pgPool } from '../src/lib/pgDb';
 import dotenv from 'dotenv';
 import path from 'path';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
-const projectId = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID;
-const endpoint = process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT;
-const apiKey = process.env.APPWRITE_API_KEY;
-
-if (!projectId || !endpoint || !apiKey) {
-  console.error('❌ Missing Appwrite configuration in .env');
-  process.exit(1);
-}
-
-const client = new Client()
-  .setEndpoint(endpoint)
-  .setProject(projectId)
-  .setKey(apiKey);
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 
 async function testTransactionValidation() {
@@ -232,6 +217,7 @@ async function testTransactionValidation() {
   console.log('\n====================================================');
   console.log('🧪 TESTING COMPLETE');
   console.log('====================================================\n');
+  await pgPool.end();
 }
 
 testTransactionValidation();

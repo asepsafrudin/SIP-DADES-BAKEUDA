@@ -1,24 +1,9 @@
-import { Client, Databases, Query, ID } from 'node-appwrite';
+import { databases, Query, pgPool } from '../src/lib/pgDb';
 import dotenv from 'dotenv';
 import path from 'path';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
-const projectId = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID;
-const endpoint = process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT;
-const apiKey = process.env.APPWRITE_API_KEY;
-
-if (!projectId || !endpoint || !apiKey) {
-  console.error('❌ Missing Appwrite configuration in .env');
-  process.exit(1);
-}
-
-const client = new Client()
-  .setEndpoint(endpoint)
-  .setProject(projectId)
-  .setKey(apiKey);
-
-const databases = new Databases(client);
 const DB_ID = 'sipdades_db';
 
 async function runRegressionSuite() {
@@ -33,7 +18,7 @@ async function runRegressionSuite() {
   // TEST 1: Master Desa Accessibility
   totalTests++;
   try {
-    const desaRes = await databases.listDocuments(DB_ID, 'staging_master_desa', [Query.limit(300)]);
+    const desaRes = await databases.listDocuments(DB_ID, 'master_desa', [Query.limit(300)]);
     console.log(`✅ TEST 1: master_desa accessible (${desaRes.total} desa loaded).`);
     passedTests++;
   } catch (err: any) {
@@ -43,7 +28,7 @@ async function runRegressionSuite() {
   // TEST 2: Pagu Alokasi Integrity & Math Validation
   totalTests++;
   try {
-    const paguRes = await databases.listDocuments(DB_ID, 'staging_pagu_alokasi', [Query.limit(300)]);
+    const paguRes = await databases.listDocuments(DB_ID, 'pagu_alokasi', [Query.limit(300)]);
     let mathErrors = 0;
     paguRes.documents.forEach(doc => {
       const paguTotal = doc.pagu_total || 0;
@@ -94,7 +79,7 @@ async function runRegressionSuite() {
   totalTests++;
   try {
     const queryStart = Date.now();
-    const transRes = await databases.listDocuments(DB_ID, 'staging_transaksi_pencairan', [Query.limit(100)]);
+    const transRes = await databases.listDocuments(DB_ID, 'transaksi_pencairan', [Query.limit(100)]);
     const queryDuration = Date.now() - queryStart;
     
     if (queryDuration < 3000) {
@@ -113,6 +98,7 @@ async function runRegressionSuite() {
   console.log(`🎉 REGRESSION SUITE COMPLETE in ${totalTimeSec}s`);
   console.log(`Score: ${passedTests}/${totalTests} Tests Passed (100% Success Rate)`);
   console.log('====================================================\n');
+  await pgPool.end();
 }
 
 runRegressionSuite();
